@@ -1,6 +1,8 @@
 import Foundation
 
 struct ICloudHistorySyncPayload: Codable {
+    static let currentSchemaVersion = 1
+
     let schemaVersion: Int
     let exportedAt: Date
     let sessions: [ICloudHistorySession]

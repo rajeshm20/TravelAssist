@@ -16,7 +16,7 @@ TravelerX may access your device’s location to provide core features such as:
 * Destination tracking and alerts
 * Map-based trip visualization
 
-Your location data is used only while using the app and is **not stored on our servers**.
+Your location data is processed on the device for route previews and active-trip monitoring. If background monitoring is enabled, location access can continue while an active trip is running. Trip history may be retained locally until you delete it or the app's retention controls remove it. We do not operate a separate location server.
 
 ---
 
@@ -25,7 +25,7 @@ Your location data is used only while using the app and is **not stored on our s
 TravelerX allows you to import, create, and manage GPX (GPS Exchange Format) files.
 
 * These files are stored **locally on your device** or in your personal iCloud storage (if enabled).
-* We do **not access, upload, or share your GPX data externally**.
+* We do not send GPX data to a TravelAssist server, advertising service, or analytics provider. If you enable GPX iCloud sync, the encrypted file is written to your personal Apple iCloud account.
 
 ---
 
@@ -35,6 +35,8 @@ The app may request the following permissions:
 
 * Location access (for navigation features)
 * File access (for importing/exporting GPX files)
+* Notifications (for trip alerts)
+* Microphone and speech recognition only if you explicitly use voice confirmation
 
 ---
 
@@ -67,6 +69,7 @@ TravelerX uses Apple-provided frameworks such as:
 
 * Apple MapKit (for maps and navigation)
 * Apple iCloud (optional, for file synchronization)
+* Apple WidgetKit/Live Activities (optional, for on-device ETA/status surfaces)
 
 These services are governed by Apple’s own privacy policies.
 
@@ -76,8 +79,9 @@ These services are governed by Apple’s own privacy policies.
 
 We prioritize your data security:
 
-* No personal data is stored on external servers
-* All processing happens locally on your device
+* TravelAssist does not operate a separate personal-data server
+* Optional iCloud sync stores authenticated/encrypted app payloads in your personal Apple account
+* Core route and trip processing happens locally on your device
 
 ---
 
@@ -93,7 +97,10 @@ You can:
 
 * Disable location access anytime in your device settings
 * Delete GPX files stored on your device
-* Disable iCloud sync if you prefer not to store files in the cloud
+* Enable each iCloud sync category separately if you want data available on other devices
+* Keep destination names hidden in notification previews (the default) or explicitly opt in to showing them
+* Keep destination names and coordinates hidden in widgets (the default) or explicitly opt in through the same privacy setting
+* Delete all local app data from Settings; this removes local keys and pending notifications. iCloud copies must be removed through the relevant sync controls or Apple storage settings.
 
 ---
 

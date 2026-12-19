@@ -5,6 +5,8 @@ struct ICloudGPXFileStore {
         case iCloudUnavailable
         case fileNotFound
         case failedToDownload
+        case failedToUpload
+        case failedToRead
     }
 
     private let localStore = GPXLocalFileStore()
@@ -40,7 +42,8 @@ struct ICloudGPXFileStore {
     }
 
     func iCloudGPXURL(fileName: String) throws -> URL {
-        try iCloudGPXDirectory().appendingPathComponent(fileName, isDirectory: false)
+        let safeFileName = try GPXLocalFileStore.validateFileName(fileName)
+        return try iCloudGPXDirectory().appendingPathComponent(safeFileName, isDirectory: false)
     }
 
     func pushLocalFileToICloud(localFileURL: URL, fileName: String) throws {
@@ -48,16 +51,17 @@ struct ICloudGPXFileStore {
 
         let coordinator = NSFileCoordinator(filePresenter: nil)
         var coordError: NSError?
+        var operationError: Error?
         coordinator.coordinate(writingItemAt: iCloudURL, options: .forReplacing, error: &coordError) { destination in
             do {
                 let data = try Data(contentsOf: localFileURL)
                 try data.write(to: destination, options: [.atomic])
             } catch {
-                // Ignore write failure.
+                operationError = error
             }
         }
-        if coordError != nil {
-            // Ignore coordination failures.
+        if coordError != nil || operationError != nil {
+            throw StoreError.failedToUpload
         }
     }
 
@@ -76,13 +80,18 @@ struct ICloudGPXFileStore {
         let localURL = try localGPXURL(fileName: fileName)
         let coordinator = NSFileCoordinator(filePresenter: nil)
         var coordError: NSError?
+        var operationError: Error?
         coordinator.coordinate(readingItemAt: iCloudURL, options: [], writingItemAt: localURL, options: .forReplacing, error: &coordError) { source, destination in
             do {
                 let data = try Data(contentsOf: source)
                 try data.write(to: destination, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             } catch {
-                // Ignore.
+                operationError = error
             }
+        }
+
+        if coordError != nil || operationError != nil {
+            throw StoreError.failedToRead
         }
 
         if let existing = localGPXURLIfExists(fileName: fileName) {

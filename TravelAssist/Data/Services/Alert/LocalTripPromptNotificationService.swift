@@ -43,7 +43,12 @@ final class LocalTripPromptNotificationService: TripPromptNotificationService {
 
         let content = UNMutableNotificationContent()
         content.title = "Next trip"
-        content.body = "Start trip to \(tripTitle) now?"
+        let showsSensitiveContent = UserDefaults.standard.bool(
+            forKey: AppConstants.settingSensitiveNotificationContentEnabledKey
+        )
+        content.body = showsSensitiveContent
+            ? "Start trip to \(tripTitle) now?"
+            : "Your next trip is ready to start."
         content.sound = .default
         content.interruptionLevel = .timeSensitive
         content.categoryIdentifier = AppConstants.nextTripPromptCategoryID

@@ -15,6 +15,7 @@ final class ICloudHistorySyncController {
 
     private let maxSyncedSessions = 50
     private let maxSyncedActivityEventsPerSession = 200
+    private let maxRemotePayloadBytes = 5 * 1024 * 1024
 
     init(repository: TripMonitoringRepositoryImpl, defaults: UserDefaults = .standard) {
         self.repository = repository
@@ -92,14 +93,15 @@ final class ICloudHistorySyncController {
         guard !isApplyingRemoteUpdate else { return }
 
         let payload = ICloudHistorySyncPayload(
-            schemaVersion: 1,
+            schemaVersion: ICloudHistorySyncPayload.currentSchemaVersion,
             exportedAt: .now,
             sessions: Array(sessions.prefix(maxSyncedSessions)).map {
                 ICloudHistorySyncPayload.ICloudHistorySession($0, maxActivityEvents: maxSyncedActivityEventsPerSession)
             }
         )
 
-        guard let data = try? encoder.encode(payload) else { return }
+        guard let plainData = try? encoder.encode(payload),
+              let data = try? GPXFileCrypto.encrypt(plainData) else { return }
         let hash = data.hashValue
         if lastPushedHash == hash { return }
 
@@ -130,7 +132,7 @@ final class ICloudHistorySyncController {
             do {
                 try data.write(to: coordinatedURL, options: [.atomic])
             } catch {
-                // Ignore write failures (common when iCloud is not configured yet).
+                writeError = error as NSError
             }
         }
         if writeError == nil {
@@ -145,11 +147,34 @@ final class ICloudHistorySyncController {
         var readError: NSError?
         let coordinator = NSFileCoordinator(filePresenter: presenter)
         coordinator.coordinate(readingItemAt: url, options: [], error: &readError) { coordinatedURL in
-            guard let data = try? Data(contentsOf: coordinatedURL) else { return }
-            guard let payload = try? decoder.decode(ICloudHistorySyncPayload.self, from: data) else { return }
+            guard let data = try? Data(contentsOf: coordinatedURL),
+                  data.count <= maxRemotePayloadBytes else { return }
+            guard let plainData = try? GPXFileCrypto.decryptLegacyJSONIfNeeded(data),
+                  let payload = try? decoder.decode(ICloudHistorySyncPayload.self, from: plainData),
+                  payload.schemaVersion == ICloudHistorySyncPayload.currentSchemaVersion,
+                  payload.sessions.count <= maxSyncedSessions,
+                  payload.sessions.allSatisfy(isSafeRemoteSession) else { return }
             let sessions = payload.sessions.map(\.domain)
             mergeRemoteHistory(sessions)
         }
+    }
+
+    private func isSafeRemoteSession(_ session: ICloudHistorySyncPayload.ICloudHistorySession) -> Bool {
+        guard session.activityEvents.count <= maxSyncedActivityEventsPerSession,
+              session.startedAt <= session.endedAt,
+              session.pointsCount >= 0,
+              session.gpxFileName.isEmpty || (try? GPXLocalFileStore.validateFileName(session.gpxFileName)) != nil else {
+            return false
+        }
+
+        return [
+            session.startLatitude,
+            session.startLongitude,
+            session.destinationLatitude,
+            session.destinationLongitude
+        ].allSatisfy { $0.isFinite && abs($0) <= 180 }
+            && abs(session.startLatitude) <= 90
+            && abs(session.destinationLatitude) <= 90
     }
 
     private func mergeRemoteHistory(_ remote: [TripHistorySession]) {

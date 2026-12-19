@@ -21,6 +21,8 @@ final class MonitoringViewModel: ObservableObject {
     private let stopUseCase: StopTripMonitoringUseCase
     private var cancellables = Set<AnyCancellable>()
     private var loadingStatusTask: Task<Void, Never>?
+    private var freshnessTask: Task<Void, Never>?
+    private var lastSnapshotUpdatedAt: Date?
     private var hasReceivedSnapshotForCurrentSession = false
 
     private let loadingStatuses = [
@@ -40,6 +42,7 @@ final class MonitoringViewModel: ObservableObject {
         isMonitoring = false
         isLoadingInitialSnapshot = false
         stopLoadingStatusCycle()
+        stopFreshnessMonitor()
     }
 
     private func bind() {
@@ -65,6 +68,7 @@ final class MonitoringViewModel: ObservableObject {
                     self.etaText = "--"
                     self.isLoadingInitialSnapshot = true
                     self.startLoadingStatusCycle()
+                    self.startFreshnessMonitor()
                 } else {
                     self.hasReceivedSnapshotForCurrentSession = false
                     self.distanceText = "--"
@@ -77,6 +81,8 @@ final class MonitoringViewModel: ObservableObject {
                     self.stopButtonTitle = "End Trip"
                     self.isLoadingInitialSnapshot = false
                     self.stopLoadingStatusCycle()
+                    self.lastSnapshotUpdatedAt = nil
+                    self.stopFreshnessMonitor()
                 }
             }
             .store(in: &cancellables)
@@ -103,6 +109,7 @@ final class MonitoringViewModel: ObservableObject {
                 self.hasReceivedSnapshotForCurrentSession = true
                 self.isLoadingInitialSnapshot = false
                 self.stopLoadingStatusCycle()
+                self.lastSnapshotUpdatedAt = snapshot.updatedAt
                 self.detectedModeText = snapshot.detectedActivity.title
                 self.detectedModeSymbol = snapshot.detectedActivity.symbolName
 
@@ -123,6 +130,7 @@ final class MonitoringViewModel: ObservableObject {
                     self.statusText = "Updated \(Self.timeFormatter.string(from: snapshot.updatedAt))"
                     self.stopButtonTitle = "End Trip"
                 }
+                self.refreshFreshnessStatus()
             }
             .store(in: &cancellables)
 
@@ -187,5 +195,35 @@ final class MonitoringViewModel: ObservableObject {
     private func stopLoadingStatusCycle() {
         loadingStatusTask?.cancel()
         loadingStatusTask = nil
+    }
+
+    private func startFreshnessMonitor() {
+        stopFreshnessMonitor()
+        freshnessTask = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    guard self.isMonitoring else { return }
+                    self.refreshFreshnessStatus()
+                }
+            }
+        }
+    }
+
+    private func stopFreshnessMonitor() {
+        freshnessTask?.cancel()
+        freshnessTask = nil
+    }
+
+    private func refreshFreshnessStatus() {
+        guard isMonitoring, let lastSnapshotUpdatedAt else { return }
+        let age = Date().timeIntervalSince(lastSnapshotUpdatedAt)
+        guard age >= 120 else { return }
+
+        let lastUpdated = Self.timeFormatter.string(from: lastSnapshotUpdatedAt)
+        statusText = "Location may be stale. Last updated \(lastUpdated)."
+        stopButtonTitle = "End Trip"
     }
 }

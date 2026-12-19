@@ -31,13 +31,25 @@ enum GPXFileCrypto {
         }
 
         guard let version = data.first, version == envelopeVersion else {
-            // Unknown format: treat as plaintext to avoid bricking existing tracks.
-            return data
+            // Do not silently downgrade an unknown envelope to plaintext. The
+            // only supported legacy format is explicitly recognized XML above.
+            throw CryptoError.invalidCiphertext
         }
         let combined = data.dropFirst()
         let key = try symmetricKey()
         let box = try AES.GCM.SealedBox(combined: combined)
         return try AES.GCM.open(box, using: key)
+    }
+
+    /// Reads the pre-encryption JSON sync format exactly once while allowing
+    /// callers to re-encrypt it on the next write. Other unknown formats still
+    /// fail closed through `decryptIfNeeded`.
+    static func decryptLegacyJSONIfNeeded(_ data: Data) throws -> Data {
+        let trimmed = data.drop { $0 == 0x20 || $0 == 0x09 || $0 == 0x0A || $0 == 0x0D }
+        if trimmed.first == 0x7B || trimmed.first == 0x5B { // { or [
+            return data
+        }
+        return try decryptIfNeeded(data)
     }
 
     private static func symmetricKey() throws -> SymmetricKey {
