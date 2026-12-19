@@ -6,7 +6,7 @@
 <img width="160" alt="Simulator Screenshot - iPhone 17 Pro - 2026-03-22 at 18 46 59" src="https://github.com/user-attachments/assets/606359a4-8ce0-4e6d-9320-f5e1a1bacffc" />
 <img width="160" alt="Simulator Screenshot - iPhone 17 Pro - 2026-03-22 at 18 44 34" src="https://github.com/user-attachments/assets/76babf6b-4f71-4334-bb26-9494edc6613b" />
 
-This is a production-oriented starter architecture for your app idea:
+This is a production-oriented starter architecture:
 
 - Public TestFlight link - https://testflight.apple.com/join/BhB9SpRW
 - User sets destination + lead time (5/10/20/30/custom minutes)
