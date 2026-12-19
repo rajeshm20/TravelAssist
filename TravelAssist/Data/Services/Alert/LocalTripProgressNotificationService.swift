@@ -24,7 +24,12 @@ final class LocalTripProgressNotificationService: TripProgressNotificationServic
 
         let quarterSeconds = duration / 4
         let now = Date()
-        let title = tripTitle?.isEmpty == false ? (tripTitle ?? "Trip") : "Trip"
+        let showsSensitiveContent = UserDefaults.standard.bool(
+            forKey: AppConstants.settingSensitiveNotificationContentEnabledKey
+        )
+        let title = showsSensitiveContent && tripTitle?.isEmpty == false
+            ? (tripTitle ?? "Trip")
+            : "Trip progress"
 
         for quarter in 1...4 {
             let progressPercent = quarter * 25

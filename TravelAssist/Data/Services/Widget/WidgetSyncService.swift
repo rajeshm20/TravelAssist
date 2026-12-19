@@ -27,7 +27,10 @@ final class SharedDefaultsWidgetSyncService: WidgetSyncService {
         guard let defaults else { return }
 
         let snapshotDTO = snapshot.map(TravelWidgetSnapshotDTO.init)
-        let sessionDTO = session.map(TravelWidgetSessionDTO.init)
+        let showsSensitiveContent = defaults.bool(forKey: AppConstants.widgetSensitiveContentKey)
+        let sessionDTO = session.map {
+            TravelWidgetSessionDTO(session: $0, includeSensitiveContent: showsSensitiveContent)
+        }
         let shouldReload = shouldReloadTimelines(
             snapshot: snapshotDTO,
             session: sessionDTO,
@@ -56,7 +59,10 @@ final class SharedDefaultsWidgetSyncService: WidgetSyncService {
     func syncJourneyPlan(_ items: [JourneyPlanItem]) {
         guard let defaults else { return }
 
-        let dtoItems = items.map(TravelWidgetJourneyPlanDTO.init)
+        let showsSensitiveContent = defaults.bool(forKey: AppConstants.widgetSensitiveContentKey)
+        let dtoItems = items.map {
+            TravelWidgetJourneyPlanDTO(item: $0, includeSensitiveContent: showsSensitiveContent)
+        }
         let shouldReload = shouldReloadTimelines(
             snapshot: nil,
             session: nil,
@@ -151,20 +157,20 @@ struct TravelWidgetSnapshotDTO: Codable, Equatable {
 }
 
 struct TravelWidgetSessionDTO: Codable, Equatable {
-    let startLatitude: Double
-    let startLongitude: Double
-    let destinationLatitude: Double
-    let destinationLongitude: Double
+    let startLatitude: Double?
+    let startLongitude: Double?
+    let destinationLatitude: Double?
+    let destinationLongitude: Double?
     let leadTimeMinutes: Int
     let selectedJourneyModeRaw: String?
     let journeyPlanItemID: UUID?
     let startedAt: Date
 
-    init(session: TripSession) {
-        startLatitude = session.startCoordinate.latitude
-        startLongitude = session.startCoordinate.longitude
-        destinationLatitude = session.destinationCoordinate.latitude
-        destinationLongitude = session.destinationCoordinate.longitude
+    init(session: TripSession, includeSensitiveContent: Bool) {
+        startLatitude = includeSensitiveContent ? session.startCoordinate.latitude : nil
+        startLongitude = includeSensitiveContent ? session.startCoordinate.longitude : nil
+        destinationLatitude = includeSensitiveContent ? session.destinationCoordinate.latitude : nil
+        destinationLongitude = includeSensitiveContent ? session.destinationCoordinate.longitude : nil
         leadTimeMinutes = session.leadTimeMinutes
         selectedJourneyModeRaw = session.selectedJourneyMode.rawValue
         journeyPlanItemID = session.journeyPlanItemID
@@ -186,12 +192,12 @@ struct TravelWidgetJourneyPlanDTO: Codable, Equatable {
     let leadTimeMinutes: Int
     let statusRaw: String?
 
-    init(item: JourneyPlanItem) {
+    init(item: JourneyPlanItem, includeSensitiveContent: Bool) {
         id = item.id
-        title = item.title
-        subtitle = item.subtitle
-        latitude = item.latitude
-        longitude = item.longitude
+        title = includeSensitiveContent ? item.title : "Next trip"
+        subtitle = includeSensitiveContent ? item.subtitle : nil
+        latitude = includeSensitiveContent ? item.latitude : 0
+        longitude = includeSensitiveContent ? item.longitude : 0
         userPlannedStartAt = item.userPlannedStartAt
         plannedStartAt = item.plannedStartAt
         approximateEndAt = item.approximateEndAt

@@ -12,6 +12,7 @@ import MapKit
 
 private enum WidgetConstants {
     static let appGroupID = "group.com.rajeshmani.TravelAssistant"
+    static let sensitiveContentKey = "widget.sensitive_content.enabled"
 }
 
 struct TravelStatusEntry: TimelineEntry {
@@ -91,6 +92,7 @@ struct TravelStatusProvider: TimelineProvider {
 
     private func loadEntry() -> TravelStatusEntry {
         let defaults = UserDefaults(suiteName: WidgetConstants.appGroupID)
+        let showsSensitiveContent = defaults?.bool(forKey: WidgetConstants.sensitiveContentKey) ?? false
         let session = loadSession(from: defaults)
         let journeyPlan = loadJourneyPlan(from: defaults)
         let highlightedPlan = highlightedPlan(from: journeyPlan, session: session)
@@ -124,17 +126,21 @@ struct TravelStatusProvider: TimelineProvider {
                 modeText: modePresentation.title,
                 distanceProgress: distanceProgress,
                 timeProgress: timeProgress,
-                highlightedPlanText: highlightedPlan.flatMap {
-                    planLine(
-                        for: $0,
-                        prefix: session?.journeyPlanItemID == $0.id ? "Current" : "Next"
-                    )
-                },
-                planSummaryText: journeyPlanSummary(for: journeyPlan),
+                highlightedPlanText: showsSensitiveContent
+                    ? highlightedPlan.flatMap {
+                        planLine(
+                            for: $0,
+                            prefix: session?.journeyPlanItemID == $0.id ? "Current" : "Next"
+                        )
+                    }
+                    : genericPlanText(for: journeyPlan),
+                planSummaryText: showsSensitiveContent ? journeyPlanSummary(for: journeyPlan) : nil,
                 hasActiveTrip: true,
                 shouldShowWidget: true,
-                nextPlanTitle: nextTodayPlan?.plan.title,
-                nextPlanCoordinate: nextTodayPlan.map { CLLocationCoordinate2D(latitude: $0.plan.latitude, longitude: $0.plan.longitude) }
+                nextPlanTitle: showsSensitiveContent ? nextTodayPlan?.plan.title : nil,
+                nextPlanCoordinate: showsSensitiveContent
+                    ? nextTodayPlan.map { CLLocationCoordinate2D(latitude: $0.plan.latitude, longitude: $0.plan.longitude) }
+                    : nil
             )
         }
 
@@ -170,14 +176,21 @@ struct TravelStatusProvider: TimelineProvider {
             modeText: modeText,
             distanceProgress: nextPlan.plan.status == .completed ? 1 : 0,
             timeProgress: 0,
-            highlightedPlanText: planLine(for: nextPlan, prefix: prefix),
-            planSummaryText: journeyPlanSummary(for: journeyPlan),
+            highlightedPlanText: showsSensitiveContent ? planLine(for: nextPlan, prefix: prefix) : genericPlanText(for: journeyPlan),
+            planSummaryText: showsSensitiveContent ? journeyPlanSummary(for: journeyPlan) : nil,
             hasActiveTrip: false,
             shouldShowWidget: true,
-            nextPlanTitle: nextPlan.plan.title,
-            nextPlanCoordinate: CLLocationCoordinate2D(latitude: nextPlan.plan.latitude, longitude: nextPlan.plan.longitude)
+            nextPlanTitle: showsSensitiveContent ? nextPlan.plan.title : nil,
+            nextPlanCoordinate: showsSensitiveContent
+                ? CLLocationCoordinate2D(latitude: nextPlan.plan.latitude, longitude: nextPlan.plan.longitude)
+                : nil
         )
 
+    }
+
+    private func genericPlanText(for plans: [WidgetJourneyPlanPayload]) -> String? {
+        guard !plans.isEmpty else { return nil }
+        return plans.count == 1 ? "1 upcoming trip" : "\(plans.count) upcoming trips"
     }
 
     private func loadSession(from defaults: UserDefaults?) -> WidgetSessionPayload? {
@@ -582,7 +595,8 @@ struct TravelStatusWidgetView: View {
             if family == .systemMedium,
                !entry.hasActiveTrip,
                let coordinate = entry.nextPlanCoordinate,
-               let title = entry.nextPlanTitle {
+               let title = entry.nextPlanTitle,
+               abs(coordinate.latitude) > 0.0001 || abs(coordinate.longitude) > 0.0001 {
                 WidgetMapStripView(title: title, coordinate: coordinate)
                     .padding(.top, 2)
             }

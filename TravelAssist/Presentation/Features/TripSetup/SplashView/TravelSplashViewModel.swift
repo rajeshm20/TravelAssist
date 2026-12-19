@@ -79,10 +79,9 @@ final class TravelSplashViewModel: ObservableObject {
     }
 
     func start() {
-        locationService.requestPermissionsIfNeeded()
-        locationService.startStandardUpdates()
-        locationService.requestOneTimeLocation()
-
+        // The splash screen is decorative and weather can use a neutral
+        // fallback region. Defer location authorization until the user asks
+        // for a route preview or starts a trip.
         if let location = locationService.currentLocation {
             handleLocationUpdate(location)
         } else {
@@ -94,7 +93,6 @@ final class TravelSplashViewModel: ObservableObject {
     func stop() {
         refreshTask?.cancel()
         refreshTask = nil
-        locationService.stopStandardUpdates()
     }
 
     private func handleLocationUpdate(_ location: CLLocation) {

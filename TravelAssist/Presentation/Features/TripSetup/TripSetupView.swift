@@ -4,12 +4,12 @@ import Combine
 import AVFoundation
 import AudioToolbox
 import CoreLocation
+import WidgetKit
 
 struct TripSetupView: View {
     @ObservedObject var viewModel: TripSetupViewModel
     @StateObject private var monitoringViewModel: MonitoringViewModel
-    @StateObject private var fakeCallSpeaker = FakeCallSpeaker()
-    @StateObject private var fakeCallFeedback = FakeIncomingCallFeedback()
+    @StateObject private var voicePromptSpeaker = VoicePromptSpeaker()
     @State private var isDestinationPickerPresented = false
     @State private var isHistoryPresented = false
     @State private var historySheetDetent: PresentationDetent = .fraction(0.25)
@@ -18,8 +18,7 @@ struct TripSetupView: View {
     @State private var isJourneyPlanExpanded = true
     @State private var isJourneyPlanEditorPresented = false
     @State private var shouldPresentJourneyPlanEditorAfterDestinationPicker = false
-    @State private var isFakeCallPresented = false
-    @State private var isFakeCallSpeaking = false
+    @State private var isTripAlertPresented = false
     @State private var isNextTripPromptPresented = false
     @State private var nextTripPromptTripTitle: String = ""
     @State private var nextTripPromptTask: Task<Void, Never>?
@@ -30,8 +29,7 @@ struct TripSetupView: View {
     @State private var selectedJourneyPlanPreviewItemID: UUID?
     @State private var isPreviewingAllJourneyPlanRoutes = false
     @State private var pendingDeleteJourneyPlanItem: JourneyPlanItem?
-    @State private var activeFakeCallCallerName = "Travel Assist"
-    @State private var activeFakeCallMessage = AppConstants.fakeCallNotificationMessage
+    @State private var activeTripAlertMessage = AppConstants.fakeCallNotificationMessage
     @StateObject private var routePreviewViewModel = RoutePreviewViewModel()
     @StateObject private var destinationWeatherViewModel = DestinationWeatherViewModel()
     @StateObject private var routeWeatherViewModel = RouteWeatherViewModel()
@@ -476,10 +474,7 @@ struct TripSetupView: View {
                 guard let request = FakeCallPresentationRequest.from(userInfo: notification.userInfo) else {
                     return
                 }
-                presentIncomingFakeCall(
-                    callerName: request.callerName,
-                    message: request.message
-                )
+                presentTripAlert(message: request.message)
             }
             .onReceive(NotificationCenter.default.publisher(for: .startNextTripRequested)) { _ in
                 viewModel.startPendingNextTripIfAvailable()
@@ -493,7 +488,7 @@ struct TripSetupView: View {
             .onReceive(NotificationCenter.default.publisher(for: .tripVoicePromptRequested)) { notification in
                 guard let payload = TripVoicePromptPayload.from(userInfo: notification.userInfo) else { return }
                 AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
-                fakeCallSpeaker.speak(payload.message) {}
+                voicePromptSpeaker.speak(payload.message) {}
             }
             .onReceive(NotificationCenter.default.publisher(for: .nextTripPromptScheduled)) { notification in
                 guard let payload = NextTripPromptScheduledPayload.from(userInfo: notification.userInfo) else { return }
@@ -548,40 +543,13 @@ struct TripSetupView: View {
             } message: {
                 Text(Self.weatherKitHelpMessage)
             }
-            .fullScreenCover(isPresented: $isFakeCallPresented) {
-                FakeIncomingCallView(
-                    callerName: activeFakeCallCallerName,
-                    isSpeakingPrompt: isFakeCallSpeaking,
-                    onDecline: {
-                        fakeCallFeedback.stop()
-                        fakeCallSpeaker.stop()
-                        isFakeCallSpeaking = false
-                        isFakeCallPresented = false
-                    },
-                    onAccept: {
-                        guard !isFakeCallSpeaking else { return }
-                        fakeCallFeedback.stop()
-                        isFakeCallSpeaking = true
-                        fakeCallSpeaker.speak(activeFakeCallMessage) {
-                            isFakeCallSpeaking = false
-                            isFakeCallPresented = false
-                        }
-                    }
-                )
-                .interactiveDismissDisabled(true)
-                .onAppear {
-                    fakeCallFeedback.start()
+            .alert("Trip Alert", isPresented: $isTripAlertPresented) {
+                Button("Dismiss", role: .cancel) {}
+                Button("Read Aloud") {
+                    voicePromptSpeaker.speak(activeTripAlertMessage) {}
                 }
-                .onChange(of: isFakeCallSpeaking) { _, isSpeaking in
-                    if isSpeaking {
-                        fakeCallFeedback.stop()
-                    } else {
-                        fakeCallFeedback.start()
-                    }
-                }
-                .onDisappear {
-                    fakeCallFeedback.stop()
-                }
+            } message: {
+                Text(activeTripAlertMessage)
             }
             .fullScreenCover(isPresented: $isRoutePreviewExpanded) {
                 RoutePreviewFullscreenView(
@@ -1150,12 +1118,10 @@ struct TripSetupView: View {
         "No places planned for \(Self.journeyPlanDateFormatter.string(from: selectedJourneyPlanDate)). Add a destination while monitoring to line up your next stop."
     }
 
-    private func presentIncomingFakeCall(callerName: String, message: String) {
-        guard !isFakeCallPresented else { return }
-        activeFakeCallCallerName = callerName
-        activeFakeCallMessage = message
-        isFakeCallSpeaking = false
-        isFakeCallPresented = true
+    private func presentTripAlert(message: String) {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        activeTripAlertMessage = trimmed.isEmpty ? AppConstants.fakeCallNotificationMessage : trimmed
+        isTripAlertPresented = true
     }
 
     private static let historyDateTimeFormatter: DateFormatter = {
@@ -1199,6 +1165,7 @@ private struct SettingsSheet: View {
     @AppStorage(AppConstants.settingICloudJourneyPlanSyncEnabledKey) private var isICloudJourneyPlanSyncEnabled = false
     @AppStorage(AppConstants.settingICloudGPXSyncEnabledKey) private var isICloudGPXSyncEnabled = false
     @AppStorage(AppConstants.settingBackgroundMonitoringEnabledKey) private var isBackgroundMonitoringEnabled = false
+    @AppStorage(AppConstants.settingSensitiveNotificationContentEnabledKey) private var showsSensitiveNotificationContent = false
     @Environment(\.dismiss) private var dismiss
     @State private var isDeleteConfirmPresented = false
 
@@ -1248,6 +1215,22 @@ private struct SettingsSheet: View {
                 }
 
                 Section("Privacy") {
+                    Toggle(isOn: $showsSensitiveNotificationContent) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Show destination names in notifications")
+                            Text("Off by default so trip details stay private on the lock screen.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .onChange(of: showsSensitiveNotificationContent) { _, value in
+                        UserDefaults(suiteName: AppConstants.appGroupID)?.set(
+                            value,
+                            forKey: AppConstants.widgetSensitiveContentKey
+                        )
+                        WidgetCenter.shared.reloadAllTimelines()
+                    }
+
                     Toggle(isOn: $isBackgroundMonitoringEnabled) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Background trip monitoring")
@@ -1261,7 +1244,7 @@ private struct SettingsSheet: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
-                    Button("Delete All Data", role: .destructive) {
+                    Button("Delete Local Data", role: .destructive) {
                         isDeleteConfirmPresented = true
                     }
                 }
@@ -1272,14 +1255,14 @@ private struct SettingsSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .alert("Delete All Data?", isPresented: $isDeleteConfirmPresented) {
+            .alert("Delete Local Data?", isPresented: $isDeleteConfirmPresented) {
                 Button("Delete", role: .destructive) {
                     AppDataDeletion.deleteAllData()
                     dismiss()
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This removes your journey plan, session history, and any locally stored GPX tracks from this device.")
+                Text("This removes your journey plan, session history, locally stored GPX tracks, local encryption keys, and pending notifications from this device. iCloud copies are not deleted.")
             }
         }
     }
@@ -1335,7 +1318,7 @@ private enum JourneyPlanTimeBucket: CaseIterable {
 }
 
 	@MainActor
-private final class FakeCallSpeaker: NSObject, ObservableObject, @preconcurrency AVSpeechSynthesizerDelegate {
+private final class VoicePromptSpeaker: NSObject, ObservableObject, @preconcurrency AVSpeechSynthesizerDelegate {
 	    private let synthesizer = AVSpeechSynthesizer()
 	    private var completion: (() -> Void)?
 
@@ -1382,122 +1365,6 @@ private final class FakeCallSpeaker: NSObject, ObservableObject, @preconcurrency
 	        }
 	    }
 	}
-
-private struct FakeIncomingCallView: View {
-    let callerName: String
-    let isSpeakingPrompt: Bool
-    let onDecline: () -> Void
-    let onAccept: () -> Void
-
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [Color.black, Color(red: 0.10, green: 0.12, blue: 0.18)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-
-            VStack(spacing: 18) {
-                Spacer(minLength: 40)
-
-                Image(systemName: "person.crop.circle.fill")
-                    .font(.system(size: 96))
-                    .foregroundStyle(.white.opacity(0.92))
-
-                Text(callerName)
-                    .font(.system(size: 34, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-
-                Text(isSpeakingPrompt ? "Connected..." : "\(callerName) calling...")
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.85))
-
-                if isSpeakingPrompt {
-                    ProgressView("Playing voice prompt...")
-                        .foregroundStyle(.white.opacity(0.9))
-                        .tint(.white)
-                        .padding(.top, 8)
-                }
-
-                Spacer()
-
-                HStack(spacing: 44) {
-                    Button(action: onDecline) {
-                        VStack(spacing: 8) {
-                            Image(systemName: "phone.down.fill")
-                                .font(.system(size: 26, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 74, height: 74)
-                                .background(Color.red, in: Circle())
-                            Text("Decline")
-                                .foregroundStyle(.white.opacity(0.9))
-                        }
-                    }
-                    .buttonStyle(.plain)
-
-                    Button(action: onAccept) {
-                        VStack(spacing: 8) {
-                            Image(systemName: "phone.fill")
-                                .font(.system(size: 26, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 74, height: 74)
-                                .background(Color.green, in: Circle())
-                            Text("Accept")
-                                .foregroundStyle(.white.opacity(0.9))
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isSpeakingPrompt)
-                }
-                .padding(.bottom, 38)
-            }
-            .padding(.horizontal, 24)
-        }
-    }
-}
-
-@MainActor
-private final class FakeIncomingCallFeedback: ObservableObject {
-    private var ringTimer: Timer?
-    private var vibrationTimer: Timer?
-    private var isRunning = false
-
-    func start() {
-        guard !isRunning else { return }
-        isRunning = true
-
-        playRingtoneBurst()
-        vibrate()
-
-        ringTimer = Timer.scheduledTimer(withTimeInterval: 2.2, repeats: true) { [weak self] _ in
-            self?.playRingtoneBurst()
-        }
-        vibrationTimer = Timer.scheduledTimer(withTimeInterval: 1.4, repeats: true) { _ in
-            AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
-        }
-    }
-
-    func stop() {
-        isRunning = false
-        ringTimer?.invalidate()
-        vibrationTimer?.invalidate()
-        ringTimer = nil
-        vibrationTimer = nil
-    }
-
-    private func playRingtoneBurst() {
-        // Lightweight ringtone-like tone sequence while fake call is incoming.
-        AudioServicesPlaySystemSound(1003)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-            AudioServicesPlaySystemSound(1003)
-        }
-    }
-
-    private func vibrate() {
-        AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
-    }
-}
 
 private struct DestinationMapPickerSheet: View {
     let initialSelection: DestinationDraft?
@@ -3080,7 +2947,8 @@ private final class DestinationSearchViewModel: NSObject, ObservableObject, MKLo
     }
 
     private func loadRecentDestinations() {
-        guard let data = defaults.data(forKey: recentDestinationsKey),
+        guard let storedData = defaults.data(forKey: recentDestinationsKey),
+              let data = try? GPXFileCrypto.decryptLegacyJSONIfNeeded(storedData),
               let decoded = try? JSONDecoder().decode([RecentDestination].self, from: data) else {
             recentDestinations = []
             return
@@ -3089,8 +2957,9 @@ private final class DestinationSearchViewModel: NSObject, ObservableObject, MKLo
     }
 
     private func persistRecentDestinations(_ destinations: [RecentDestination]) {
-        guard let data = try? JSONEncoder().encode(destinations) else { return }
-        defaults.set(data, forKey: recentDestinationsKey)
+        guard let plainData = try? JSONEncoder().encode(destinations),
+              let encryptedData = try? GPXFileCrypto.encrypt(plainData) else { return }
+        defaults.set(encryptedData, forKey: recentDestinationsKey)
     }
 }
 

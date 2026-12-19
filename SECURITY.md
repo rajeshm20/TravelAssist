@@ -32,7 +32,7 @@ Please do **not** open public GitHub issues for security vulnerabilities.
 Instead, contact:
 
 - GitHub Security Advisory (preferred)
-- Email: `YOUR_EMAIL_HERE`
+- Email: `mobdevrajesh@gmail.com`
 
 If you do not want to publish your email, you can rely entirely on GitHub private vulnerability reporting.
 

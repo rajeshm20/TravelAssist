@@ -14,6 +14,7 @@ final class ICloudJourneyPlanSyncController {
     private var isApplyingRemoteUpdate = false
 
     private let maxSyncedItems = 300
+    private let maxRemotePayloadBytes = 5 * 1024 * 1024
 
     init(repository: TripMonitoringRepositoryImpl, defaults: UserDefaults = .standard) {
         self.repository = repository
@@ -89,7 +90,7 @@ final class ICloudJourneyPlanSyncController {
 
         let deletions = repository.currentJourneyPlanTombstonesForSync()
         let payload = ICloudJourneyPlanSyncPayload(
-            schemaVersion: 2,
+            schemaVersion: ICloudJourneyPlanSyncPayload.currentSchemaVersion,
             exportedAt: .now,
             items: Array(items.prefix(maxSyncedItems)).map(ICloudJourneyPlanSyncPayload.ICloudJourneyPlanItem.init),
             deleted: deletions.isEmpty
@@ -97,7 +98,8 @@ final class ICloudJourneyPlanSyncController {
                 : deletions.map { .init(id: $0.id, deletedAt: $0.deletedAt) }
         )
 
-        guard let data = try? encoder.encode(payload) else { return }
+        guard let plainData = try? encoder.encode(payload),
+              let data = try? GPXFileCrypto.encrypt(plainData) else { return }
         let hash = data.hashValue
         if lastPushedHash == hash { return }
 
@@ -128,7 +130,7 @@ final class ICloudJourneyPlanSyncController {
             do {
                 try data.write(to: coordinatedURL, options: [.atomic])
             } catch {
-                // Ignore write failures (common when iCloud is not configured yet).
+                writeError = error as NSError
             }
         }
         if writeError == nil {
@@ -143,12 +145,37 @@ final class ICloudJourneyPlanSyncController {
         var readError: NSError?
         let coordinator = NSFileCoordinator(filePresenter: presenter)
         coordinator.coordinate(readingItemAt: url, options: [], error: &readError) { coordinatedURL in
-            guard let data = try? Data(contentsOf: coordinatedURL) else { return }
-            guard let payload = try? decoder.decode(ICloudJourneyPlanSyncPayload.self, from: data) else { return }
+            guard let data = try? Data(contentsOf: coordinatedURL),
+                  data.count <= maxRemotePayloadBytes else { return }
+            guard let plainData = try? GPXFileCrypto.decryptLegacyJSONIfNeeded(data),
+                  let payload = try? decoder.decode(ICloudJourneyPlanSyncPayload.self, from: plainData),
+                  payload.schemaVersion == ICloudJourneyPlanSyncPayload.currentSchemaVersion,
+                  payload.items.count <= maxSyncedItems,
+                  (payload.deleted?.count ?? 0) <= maxSyncedItems,
+                  payload.items.allSatisfy(isSafeRemoteItem),
+                  ((payload.deleted ?? []).allSatisfy { $0.deletedAt.timeIntervalSince1970.isFinite }) else { return }
             let items = payload.items.map(\.domain)
             let deleted = payload.deleted ?? []
             mergeRemoteItems(items, deleted: deleted)
         }
+    }
+
+    private func isSafeRemoteItem(_ item: ICloudJourneyPlanSyncPayload.ICloudJourneyPlanItem) -> Bool {
+        let coordinates = [item.latitude, item.longitude]
+            + [item.startLatitude, item.startLongitude].compactMap { $0 }
+        guard coordinates.allSatisfy({ $0.isFinite && abs($0) <= 180 }),
+              abs(item.latitude) <= 90,
+              item.startLatitude.map({ abs($0) <= 90 }) ?? true,
+              item.title.count <= 500,
+              (item.subtitle?.count ?? 0) <= 1_000,
+              item.estimatedTravelDurationSeconds.isFinite,
+              item.estimatedTravelDurationSeconds >= 0,
+              item.leadTimeMinutes >= 0,
+              item.createdAt <= item.updatedAt,
+              item.plannedStartAt <= item.approximateEndAt else {
+            return false
+        }
+        return true
     }
 
     private func mergeRemoteItems(_ remote: [JourneyPlanItem], deleted: [ICloudJourneyPlanSyncPayload.JourneyPlanTombstone]) {

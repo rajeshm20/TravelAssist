@@ -8,7 +8,7 @@ enum AppConstants {
     static let fakeCallNotificationID = "travelassist.fakecall"
 
     static let tripProgressNotificationPrefix = "travelassist.trip.progress"
-    static let fakeCallNotificationMessage = "This is Travel Assist Support! Your Destination Reached, Thank you!"
+    static let fakeCallNotificationMessage = "Travel Assist trip alert: you have reached your destination."
 
     static let nextTripPromptCategoryID = "travelassist.nextTripPrompt"
     static let nextTripStartActionID = "travelassist.action.startNextTrip"
@@ -20,4 +20,6 @@ enum AppConstants {
     static let settingICloudGPXSyncEnabledKey = "settings.icloud.gpx.sync.enabled"
     static let settingICloudJourneyPlanSyncEnabledKey = "settings.icloud.journeyplan.sync.enabled"
     static let settingBackgroundMonitoringEnabledKey = "settings.location.background.enabled"
+    static let settingSensitiveNotificationContentEnabledKey = "settings.notifications.sensitive_content.enabled"
+    static let widgetSensitiveContentKey = "widget.sensitive_content.enabled"
 }

@@ -1,6 +1,8 @@
 import Foundation
 
 struct ICloudJourneyPlanSyncPayload: Codable {
+    static let currentSchemaVersion = 2
+
     let schemaVersion: Int
     let exportedAt: Date
     let items: [ICloudJourneyPlanItem]
